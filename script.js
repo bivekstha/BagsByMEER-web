@@ -19,7 +19,7 @@ const auth = getAuth(app);
 
 // IMPORTANT: Set this to the exact admin email you create in Firebase Authentication.
 // The same email must appear in firestore.rules.
-const ADMIN_EMAIL = "REPLACE_WITH_YOUR_ADMIN_EMAIL";
+const ADMIN_EMAIL = "bivekshrestha79@gmail.com";
 
 function escapeHtml(value = "") {
     return String(value).replace(/[&<>"']/g, (char) => ({
@@ -584,7 +584,7 @@ loginForm.addEventListener('submit', async (e) => {
     const password = document.getElementById('admin-password-input').value;
     const submitButton = loginForm.querySelector('button[type="submit"]');
 
-    if (ADMIN_EMAIL === "bivekshrestha79@gmail.com") {
+    if (ADMIN_EMAIL === "YOUR EMAIL ID") {
         alert("Admin setup is incomplete. Set ADMIN_EMAIL in script.js and the matching email in firestore.rules first.");
         return;
     }
