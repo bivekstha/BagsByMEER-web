@@ -1,0 +1,26 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isStoreAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'REPLACE_WITH_YOUR_ADMIN_EMAIL';
+    }
+
+    // Storefront visitors can read inventory and galleries, but cannot change them.
+    match /bags/{bagId} {
+      allow read: if true;
+      allow create, update, delete: if isStoreAdmin();
+    }
+
+    match /snapshots/{snapshotId} {
+      allow read: if true;
+      allow create, update, delete: if isStoreAdmin();
+    }
+
+    match /hero_snapshots/{snapshotId} {
+      allow read: if true;
+      allow create, update, delete: if isStoreAdmin();
+    }
+  }
+}
