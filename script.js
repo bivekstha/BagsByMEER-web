@@ -584,7 +584,7 @@ loginForm.addEventListener('submit', async (e) => {
     const password = document.getElementById('admin-password-input').value;
     const submitButton = loginForm.querySelector('button[type="submit"]');
 
-    if (ADMIN_EMAIL === "REPLACE_WITH_YOUR_ADMIN_EMAIL") {
+    if (ADMIN_EMAIL === "bivekshrestha79@gmail.com") {
         alert("Admin setup is incomplete. Set ADMIN_EMAIL in script.js and the matching email in firestore.rules first.");
         return;
     }
