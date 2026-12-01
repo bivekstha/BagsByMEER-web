@@ -1,6 +1,7 @@
 // --- FIREBASE CONFIGURATION ---
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
 import { getFirestore, collection, getDocs, addDoc, updateDoc, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
 const firebaseConfig = {
     apiKey: "AIzaSyAU1Ahk2asBAEGZ-rjqfQ08iwA6i8XVUKa",
@@ -14,6 +15,42 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
+const auth = getAuth(app);
+
+// IMPORTANT: Set this to the exact admin email you create in Firebase Authentication.
+// The same email must appear in firestore.rules.
+const ADMIN_EMAIL = "REPLACE_WITH_YOUR_ADMIN_EMAIL";
+
+function escapeHtml(value = "") {
+    return String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+}
+
+function safeImageUrl(value) {
+    const candidate = String(value || "logo.jpg").trim();
+    if (candidate === "logo.jpg") return candidate;
+    try {
+        const parsed = new URL(candidate, window.location.href);
+        return ["https:", "http:"].includes(parsed.protocol) ? parsed.href : "logo.jpg";
+    } catch {
+        return "logo.jpg";
+    }
+}
+
+function showFirestoreError(context, error) {
+    console.error(`${context}:`, error);
+    if (error?.code === "permission-denied") {
+        return "Firebase blocked this request. Check Firestore security rules.";
+    }
+    if (error?.code === "unavailable") {
+        return "Firebase is temporarily unavailable. Check your internet connection.";
+    }
+    if (error?.code === "unauthenticated") {
+        return "Please sign in to the admin account and try again.";
+    }
+    return `Could not load data (${escapeHtml(error?.code || "unknown error")}). Check the browser console for details.`;
+}
 
 let products = [];
 let snapshots = [];
@@ -60,7 +97,7 @@ async function loadProducts() {
         renderAdminList();
     } catch (error) {
         console.error("Error loading products:", error);
-        productGrid.innerHTML = `<div class="col-span-full text-center py-8 text-red-600">Failed to load inventory. Check Firebase credentials.</div>`;
+        productGrid.innerHTML = `<div class="col-span-full text-center py-8 text-red-600">${showFirestoreError("Error loading inventory", error)}</div>`;
     }
 }
 
@@ -79,7 +116,7 @@ async function loadSnapshots() {
         console.error("Error loading snapshots:", error);
         const track = document.getElementById('snapshot-carousel-track');
         if (track) {
-            track.innerHTML = `<div class="text-center py-8 text-red-600 w-full">Failed to load snapshots gallery.</div>`;
+            track.innerHTML = `<div class="text-center py-8 text-red-600 w-full">${showFirestoreError("Error loading snapshots", error)}</div>`;
         }
     }
 }
@@ -95,7 +132,7 @@ async function loadHeroSnapshots() {
             heroSnapshotsList.push(data);
             if (data.image) {
                 const urls = data.image.split(',').map(u => u.trim()).filter(u => u.length > 0);
-                heroSnapshots.push(...urls);
+                heroSnapshots.push(...urls.map(url => safeImageUrl(url)));
             }
         });
 
@@ -127,7 +164,7 @@ function renderProducts(filter = 'all') {
 
     filtered.forEach(product => {
         const isOutOfStock = product.stock === 'out';
-        let imageUrls = product.image ? product.image.split(',').map(url => url.trim()).filter(url => url.length > 0) : ['logo.jpg'];
+        let imageUrls = product.image ? product.image.split(',').map(url => safeImageUrl(url)).filter(url => url.length > 0) : ['logo.jpg'];
         if (imageUrls.length === 0) imageUrls = ['logo.jpg'];
 
         const displayCategory = product.category === 'tote' ? 'pouch' : product.category;
@@ -142,8 +179,8 @@ function renderProducts(filter = 'all') {
 
             imageHtml = `
                 <div class="product-slider-container relative overflow-hidden aspect-square sm:aspect-[4/3] md:aspect-square bg-brand-100 group/gallery" data-gallery-id="${galleryId}">
-                    <img id="${galleryId}-img" src="${imageUrls[0]}" alt="${product.name}" class="w-full h-full object-cover group-hover:scale-105 transition-all duration-500 ${isOutOfStock ? 'opacity-50 grayscale' : ''}" data-urls='${JSON.stringify(imageUrls)}' data-current="0">
-                    <span class="absolute top-4 left-4 bg-white/90 backdrop-blur-md text-brand-900 text-xs font-semibold px-3 py-1 rounded-full uppercase tracking-wider">${displayCategory}</span>
+                    <img id="${galleryId}-img" src="${escapeHtml(imageUrls[0])}" alt="${escapeHtml(product.name)}" class="w-full h-full object-cover group-hover:scale-105 transition-all duration-500 ${isOutOfStock ? 'opacity-50 grayscale' : ''}" data-urls='${escapeHtml(JSON.stringify(imageUrls))}' data-current="0">
+                    <span class="absolute top-4 left-4 bg-white/90 backdrop-blur-md text-brand-900 text-xs font-semibold px-3 py-1 rounded-full uppercase tracking-wider">${escapeHtml(displayCategory)}</span>
                     ${isOutOfStock ? '<span class="absolute top-4 right-4 bg-red-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase">Out of Stock</span>' : ''}
                     <div class="absolute bottom-3 inset-x-0 flex items-center justify-between px-4 opacity-90 transition-opacity">
                         <button onclick="window.prevImage('${galleryId}')" class="bg-black/40 hover:bg-black/70 text-white w-7 h-7 rounded-full flex items-center justify-center backdrop-blur-sm text-xs transition"><i class="fa-solid fa-chevron-left"></i></button>
@@ -155,8 +192,8 @@ function renderProducts(filter = 'all') {
         } else {
             imageHtml = `
                 <div class="relative overflow-hidden aspect-square sm:aspect-[4/3] md:aspect-square bg-brand-100">
-                    <img src="${imageUrls[0]}" alt="${product.name}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500 ${isOutOfStock ? 'opacity-50 grayscale' : ''}">
-                    <span class="absolute top-4 left-4 bg-white/90 backdrop-blur-md text-brand-900 text-xs font-semibold px-3 py-1 rounded-full uppercase tracking-wider">${displayCategory}</span>
+                    <img src="${escapeHtml(imageUrls[0])}" alt="${escapeHtml(product.name)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-500 ${isOutOfStock ? 'opacity-50 grayscale' : ''}">
+                    <span class="absolute top-4 left-4 bg-white/90 backdrop-blur-md text-brand-900 text-xs font-semibold px-3 py-1 rounded-full uppercase tracking-wider">${escapeHtml(displayCategory)}</span>
                     ${isOutOfStock ? '<span class="absolute top-4 right-4 bg-red-600 text-white text-xs font-bold px-3 py-1 rounded-full uppercase">Out of Stock</span>' : ''}
                 </div>
             `;
@@ -168,8 +205,8 @@ function renderProducts(filter = 'all') {
             ${imageHtml}
             <div class="p-6 flex flex-col flex-grow justify-between">
                 <div>
-                    <h3 class="font-serif text-xl font-bold text-brand-900">${product.name}</h3>
-                    <p class="text-brand-700 text-sm font-light mt-1 line-clamp-2">${product.description}</p>
+                    <h3 class="font-serif text-xl font-bold text-brand-900">${escapeHtml(product.name)}</h3>
+                    <p class="text-brand-700 text-sm font-light mt-1 line-clamp-2">${escapeHtml(product.description)}</p>
                 </div>
                 <div class="flex items-center justify-between mt-6 pt-4 border-t border-brand-100">
                     <span class="text-lg font-bold text-brand-900">Rs. ${Number(product.price).toFixed(2)}</span>
@@ -247,7 +284,7 @@ function setupMarqueeCarousel() {
     marqueeOffset = 0;
 
     sequence.forEach((snapshot, idx) => {
-        let imageUrls = snapshot.image ? snapshot.image.split(',').map(url => url.trim()).filter(url => url.length > 0) : ['logo.jpg'];
+        let imageUrls = snapshot.image ? snapshot.image.split(',').map(url => safeImageUrl(url)).filter(url => url.length > 0) : ['logo.jpg'];
         if (imageUrls.length === 0) imageUrls = ['logo.jpg'];
 
         const card = document.createElement('div');
@@ -262,7 +299,7 @@ function setupMarqueeCarousel() {
         card.style.willChange = 'transform, opacity';
 
         card.innerHTML = `
-            <img src="${imageUrls[0]}" alt="BagsByMeer Snapshot" onerror="this.onerror=null; this.src='logo.jpg';" class="w-full h-full object-cover pointer-events-none">
+            <img src="${escapeHtml(imageUrls[0])}" alt="BagsByMeer Snapshot" onerror="this.onerror=null; this.src='logo.jpg';" class="w-full h-full object-cover pointer-events-none">
         `;
 
         track.appendChild(card);
@@ -470,14 +507,14 @@ window.prevImage = function (galleryId) {
 function renderAdminList() {
     adminProductList.innerHTML = '';
     products.forEach(p => {
-        const firstImg = p.image ? p.image.split(',')[0].trim() : 'logo.jpg';
+        const firstImg = p.image ? safeImageUrl(p.image.split(',')[0]) : 'logo.jpg';
         const item = document.createElement('div');
         item.className = 'flex items-center justify-between bg-white p-3 rounded-xl border border-brand-200 text-sm';
         item.innerHTML = `
             <div class="flex items-center space-x-3">
-                <img src="${firstImg}" class="w-10 h-10 object-cover rounded-lg">
+                <img src="${escapeHtml(safeImageUrl(firstImg))}" class="w-10 h-10 object-cover rounded-lg">
                 <div>
-                    <p class="font-bold text-brand-900">${p.name} <span class="text-xs font-normal text-brand-600">(Rs. ${p.price})</span></p>
+                    <p class="font-bold text-brand-900">${escapeHtml(p.name)} <span class="text-xs font-normal text-brand-600">(Rs. ${escapeHtml(p.price)})</span></p>
                     <p class="text-xs ${p.stock === 'out' ? 'text-red-500' : 'text-green-600'}">${p.stock === 'out' ? 'Out of Stock' : 'In Stock'}</p>
                 </div>
             </div>
@@ -493,15 +530,15 @@ function renderAdminList() {
 function renderAdminSnapshotList() {
     adminSnapshotList.innerHTML = '';
     snapshots.forEach(s => {
-        const firstImg = s.image ? s.image.split(',')[0].trim() : 'logo.jpg';
+        const firstImg = s.image ? safeImageUrl(s.image.split(',')[0]) : 'logo.jpg';
         const item = document.createElement('div');
         item.className = 'flex items-center justify-between bg-white p-3 rounded-xl border border-brand-200 text-sm';
         item.innerHTML = `
             <div class="flex items-center space-x-3">
-                <img src="${firstImg}" class="w-10 h-10 object-cover rounded-lg">
+                <img src="${escapeHtml(safeImageUrl(firstImg))}" class="w-10 h-10 object-cover rounded-lg">
                 <div>
-                    <p class="font-bold text-brand-900">${s.title}</p>
-                    <span class="text-xs font-semibold uppercase text-brand-600">${s.category}</span>
+                    <p class="font-bold text-brand-900">${escapeHtml(s.title)}</p>
+                    <span class="text-xs font-semibold uppercase text-brand-600">${escapeHtml(s.category)}</span>
                 </div>
             </div>
             <div class="space-x-2">
@@ -520,14 +557,14 @@ function renderAdminHeroSnapshotList() {
         return;
     }
     heroSnapshotsList.forEach(s => {
-        const firstImg = s.image ? s.image.split(',')[0].trim() : 'logo.jpg';
+        const firstImg = s.image ? safeImageUrl(s.image.split(',')[0]) : 'logo.jpg';
         const item = document.createElement('div');
         item.className = 'flex items-center justify-between bg-white p-3 rounded-xl border border-brand-200 text-sm';
         item.innerHTML = `
             <div class="flex items-center space-x-3">
-                <img src="${firstImg}" class="w-10 h-10 object-cover rounded-lg">
+                <img src="${escapeHtml(safeImageUrl(firstImg))}" class="w-10 h-10 object-cover rounded-lg">
                 <div>
-                    <p class="font-bold text-brand-900">${s.title}</p>
+                    <p class="font-bold text-brand-900">${escapeHtml(s.title)}</p>
                     <span class="text-xs text-brand-500 font-mono">${s.image.split(',').length} photo(s)</span>
                 </div>
             </div>
@@ -541,15 +578,66 @@ function renderAdminHeroSnapshotList() {
 }
 
 // Login & Form Submissions
-loginForm.addEventListener('submit', (e) => {
+loginForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const enteredPin = document.getElementById('admin-pin-input').value;
-    if (enteredPin === 'Meer@Admin2026') {
+    const email = document.getElementById('admin-email-input').value.trim().toLowerCase();
+    const password = document.getElementById('admin-password-input').value;
+    const submitButton = loginForm.querySelector('button[type="submit"]');
+
+    if (ADMIN_EMAIL === "REPLACE_WITH_YOUR_ADMIN_EMAIL") {
+        alert("Admin setup is incomplete. Set ADMIN_EMAIL in script.js and the matching email in firestore.rules first.");
+        return;
+    }
+    if (email !== ADMIN_EMAIL.toLowerCase()) {
+        alert("This email is not authorized for the BagsByMeer admin panel.");
+        return;
+    }
+
+    submitButton.disabled = true;
+    submitButton.textContent = "Signing in...";
+    try {
+        await signInWithEmailAndPassword(auth, email, password);
         adminLoginModal.classList.add('hidden');
-        document.getElementById('admin-pin-input').value = '';
+        loginForm.reset();
         adminModal.classList.remove('hidden');
-    } else {
-        alert('Incorrect admin passcode! Access denied.');
+        await loadData();
+    } catch (error) {
+        console.error("Admin sign-in failed:", error);
+        const messages = {
+            "auth/invalid-credential": "Incorrect email or password.",
+            "auth/user-not-found": "No admin account exists for this email.",
+            "auth/wrong-password": "Incorrect email or password.",
+            "auth/too-many-requests": "Too many attempts. Please try again later.",
+            "auth/invalid-email": "Enter a valid email address."
+        };
+        alert(messages[error.code] || `Sign-in failed: ${error.code || error.message}`);
+    } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = "Sign in securely";
+    }
+});
+
+const adminSignOutButton = document.getElementById('admin-sign-out');
+if (adminSignOutButton) {
+    adminSignOutButton.addEventListener('click', async () => {
+        try {
+            await signOut(auth);
+            adminModal.classList.add('hidden');
+            alert("You have been signed out of the admin panel.");
+        } catch (error) {
+            console.error("Admin sign-out failed:", error);
+            alert("Could not sign out. Please try again.");
+        }
+    });
+}
+
+onAuthStateChanged(auth, (user) => {
+    if (user && ADMIN_EMAIL !== "REPLACE_WITH_YOUR_ADMIN_EMAIL" && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) {
+        // Keep the authenticated admin session; dashboard opens only when requested.
+        return;
+    }
+    if (user && user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+        signOut(auth).catch(error => console.error("Could not clear unauthorized session:", error));
     }
 });
 
@@ -627,7 +715,7 @@ window.editProduct = function (id) {
     document.getElementById('p-stock').value = p.stock || 'in';
     document.getElementById('p-image').value = p.image;
     document.getElementById('p-desc').value = p.description;
-    document.getElementById('form-title').textContent = `Edit: ${p.name}`;
+    document.getElementById('form-title').textContent = `Edit: ${escapeHtml(p.name)}`;
 }
 
 window.deleteProduct = function (id) {
@@ -642,7 +730,7 @@ window.editSnapshot = function (id) {
     document.getElementById('s-title').value = s.title;
     document.getElementById('s-category').value = s.category;
     document.getElementById('s-image').value = s.image;
-    document.getElementById('snapshot-form-title').textContent = `Edit Snapshot: ${s.title}`;
+    document.getElementById('snapshot-form-title').textContent = `Edit Snapshot: ${escapeHtml(s.title)}`;
 }
 
 window.deleteSnapshot = function (id) {
@@ -686,7 +774,7 @@ window.editHeroSnapshot = function (id) {
     document.getElementById('edit-hero-snapshot-id').value = s.id;
     document.getElementById('hs-title').value = s.title;
     document.getElementById('hs-image').value = s.image;
-    document.getElementById('hero-snapshot-form-title').textContent = `Edit Hero Photo: ${s.title}`;
+    document.getElementById('hero-snapshot-form-title').textContent = `Edit Hero Photo: ${escapeHtml(s.title)}`;
 };
 
 window.deleteHeroSnapshot = function (id) {
@@ -803,10 +891,10 @@ function updateCartUI() {
     let subtotal = 0;
     cart.forEach(item => {
         subtotal += item.price * item.quantity;
-        const firstImg = item.image ? item.image.split(',')[0].trim() : 'logo.jpg';
+        const firstImg = item.image ? safeImageUrl(item.image.split(',')[0]) : 'logo.jpg';
         cartItemsContainer.innerHTML += `
             <div class="flex items-center justify-between bg-brand-100/50 p-3.5 rounded-2xl border border-brand-200/50 gap-3">
-                <img src="${firstImg}" class="w-16 h-16 object-cover rounded-xl border border-brand-200/40">
+                <img src="${escapeHtml(safeImageUrl(firstImg))}" class="w-16 h-16 object-cover rounded-xl border border-brand-200/40">
                 <div class="flex-grow min-w-0">
                     <h4 class="text-sm font-bold text-brand-900 truncate">${item.name}</h4>
                     <p class="text-xs text-brand-600 font-medium">Rs. ${Number(item.price).toFixed(2)}</p>
